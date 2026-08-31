@@ -4,6 +4,9 @@ Fine-tuning Qwen2.5-Coder-7B for text to SQL on BIRD and Spider.
 The model is first trained with SFT, then with GRPO using a reward
 that comes from running the generated SQL against the database.
 
+# CHECK OUT THIS - https://dlounce.github.io/Text-To-SQL-demo/
+
+
 ## Results
 
 Execution accuracy on a held out test set of 1600 examples from 21
