@@ -322,6 +322,8 @@ python scripts/compare_runs.py \
   --b outputs/results/sft_oracle_columns.json
 ```
 
+To run all of this for one model in one go (normal, oracle tables and oracle columns, then the comparisons and the error breakdown), use `bash scripts/run_oracle_experiment.sh outputs/sft/merged sft`. It skips any run whose predictions already exist, so it can be restarted.
+
 `--level columns` keeps only the columns the gold SQL uses, plus the keys among them. `--level tables` keeps every column of the gold tables. Running both separates finding the right tables from finding the right columns. The oracle prompt keeps the rest of the prompt byte for byte. A row whose prompt or gold SQL cannot be processed keeps its full schema and is marked `oracle_ok: false`, and the script prints how many there were.
 
 `compare_runs.py` reports both accuracies, how many questions only one run got right, an exact McNemar p-value and a 95% interval for the difference, overall and for BIRD and Spider. It works for any two runs on the same test file, such as SFT against GRPO or the full model against the GGUF.

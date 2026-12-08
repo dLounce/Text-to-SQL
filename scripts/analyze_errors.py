@@ -15,7 +15,10 @@ from src.execution.scoring import extract_sql
 
 
 def error_message(data_root, source, db_id, sql, timeout=15):
-    con = connect_readonly(db_path(data_root, source, db_id))
+    try:
+        con = connect_readonly(db_path(data_root, source, db_id))
+    except Exception as e:
+        return f"could not open database: {e}"
     start = time.time()
     con.set_progress_handler(lambda: int(time.time() - start > timeout), 100_000)
     try:
