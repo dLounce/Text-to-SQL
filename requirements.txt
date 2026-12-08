@@ -8,3 +8,5 @@ unsloth
 vllm>=0.15.1
 pyyaml
 tqdm
+sqlglot>=30
+pytest

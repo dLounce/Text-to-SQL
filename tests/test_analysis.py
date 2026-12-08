@@ -1,0 +1,151 @@
+import pytest
+
+from src.analysis.errors import categorize, classify_error_message, summarize
+from src.analysis.oracle import make_oracle_rows, oracle_prompt
+from src.analysis.paired import mcnemar_exact_p, paired_block, paired_compare
+from src.analysis.schema import (parse_prompt_schema, parse_schema_text, schema_dict,
+                                 split_prompt)
+from src.analysis.sql_items import sql_items
+
+SCHEMA = """CREATE TABLE school (
+    school_id integer, -- example: [1, 2]
+    `School Name` text, -- example: ['North High', 'South High']
+    city text, -- example: ['Leeds', 'York']
+    PRIMARY KEY (school_id)
+);
+
+CREATE TABLE student (
+    student_id integer, -- example: [10, 11]
+    school_id integer, -- example: [1, 2]
+    prg_cd text, -- program code, example: ['MSC-CS', 'BSC-EE']
+    age integer, -- example: [19, 23]
+    PRIMARY KEY (student_id),
+    CONSTRAINT fk_student_school_id FOREIGN KEY (school_id) REFERENCES school (school_id)
+);
+
+CREATE TABLE sqlite_sequence (
+    name text, -- example: ['student']
+    seq text, -- example: [11]
+);"""
+
+PROMPT = f"""Task Overview:
+You are a data science expert.
+
+Database Engine:
+SQLite
+
+Database Schema:
+{SCHEMA}
+This schema describes the database's structure, including tables, columns, primary keys, foreign keys, and any relevant relationships or constraints.
+
+Question:
+Which schools have computer science master's students?
+"""
+
+JOIN_SQL = ("SELECT T1.`School Name` FROM school AS T1 JOIN student AS T2 "
+            "ON T1.school_id = T2.school_id WHERE T2.prg_cd = 'MSC-CS'")
+
+
+def schema_of(prompt):
+    return split_prompt(prompt)[1]
+
+
+def test_schema_round_trips_exactly():
+    tables = parse_schema_text(SCHEMA)
+    assert [t.key for t in tables] == ["school", "student", "sqlite_sequence"]
+    assert "\n\n".join(t.render() for t in tables) == SCHEMA
+    assert tables[2].last_comma  # the sqlite_sequence quirk is kept
+
+
+def test_oracle_columns_keeps_only_gold_columns():
+    out = oracle_prompt(PROMPT, JOIN_SQL, "columns")
+    s = schema_of(out)
+    assert "`School Name` text" in s and "prg_cd text" in s
+    assert "city" not in s and "age" not in s and "sqlite_sequence" not in s
+    assert "student_id" not in s                 # PK column not used by gold
+    assert "PRIMARY KEY (school_id)" in s
+    assert "FOREIGN KEY (school_id) REFERENCES school" in s
+    # Everything outside the schema block is unchanged.
+    assert out.split("Database Schema:\n")[0] == PROMPT.split("Database Schema:\n")[0]
+    assert out.endswith(PROMPT[PROMPT.index("\nThis schema describes"):])
+    # The result still parses, with valid commas.
+    tables = parse_prompt_schema(out)
+    assert tables[1].render().splitlines()[-2].endswith("REFERENCES school (school_id)")
+
+
+def test_oracle_tables_keeps_whole_tables_and_drops_dangling_fk():
+    s = schema_of(oracle_prompt(PROMPT, "SELECT count(*) FROM student", "tables"))
+    assert "CREATE TABLE student" in s and "age integer" in s
+    assert "CREATE TABLE school" not in s
+    assert "FOREIGN KEY" not in s
+
+
+def test_table_with_no_gold_columns_keeps_primary_key():
+    s = schema_of(oracle_prompt(PROMPT, "SELECT count(*) FROM student", "columns"))
+    assert "student_id integer" in s and "age" not in s
+
+
+def test_reused_alias_resolves_per_scope():
+    sql = ("SELECT T1.city FROM school AS T1 WHERE T1.school_id IN "
+           "(SELECT T1.school_id FROM student AS T1 WHERE T1.age > 20)")
+    items = sql_items(sql, schema_dict(parse_schema_text(SCHEMA)))
+    assert items.columns == {"school": {"city", "school_id"},
+                             "student": {"school_id", "age"}}
+
+
+def test_double_quoted_string_is_not_a_column():
+    items = sql_items('SELECT age FROM student WHERE prg_cd = "MSC-CS"',
+                      schema_dict(parse_schema_text(SCHEMA)))
+    assert items.columns == {"student": {"age", "prg_cd"}}
+
+
+def test_select_star_keeps_all_columns():
+    items = sql_items("SELECT * FROM school", schema_dict(parse_schema_text(SCHEMA)))
+    assert items.keep_map() == {"school": None}
+
+
+def test_failed_row_keeps_full_prompt():
+    rows = [{"input_seq": PROMPT, "gold_sql": JOIN_SQL, "source": "bird"},
+            {"input_seq": PROMPT, "gold_sql": "SELEC broken", "source": "bird"}]
+    out, stats = make_oracle_rows(rows, "columns")
+    assert out[0]["oracle_ok"] and not out[1]["oracle_ok"]
+    assert out[1]["input_seq"] == PROMPT
+    assert stats["failed"] == 1
+
+
+@pytest.mark.parametrize("pred,expected", [
+    (f"```sql\n{JOIN_SQL}\n```", "right_schema_wrong_logic"),
+    ("```sql\nSELECT T1.city FROM school AS T1 JOIN student AS T2 "
+     "ON T1.school_id = T2.school_id WHERE T2.prg_cd = 'MSC-CS'\n```", "wrong_columns"),
+    ("```sql\nSELECT `School Name` FROM school\n```", "wrong_tables"),
+])
+def test_categorize_wrong_predictions(pred, expected):
+    cat, _ = categorize(PROMPT, JOIN_SQL, pred, "wrong")
+    assert cat == expected
+
+
+def test_error_messages():
+    assert classify_error_message("no such column: prog") == "error_unknown_identifier"
+    assert classify_error_message('near "FORM": syntax error') == "error_syntax"
+    assert classify_error_message("misuse of aggregate") == "error_other"
+    assert categorize(PROMPT, JOIN_SQL, "x", "error", "no such table: s")[0] == \
+        "error_unknown_identifier"
+
+
+def test_summarize_linking_share():
+    rep = summarize(["correct", "wrong_tables", "wrong_columns", "error_syntax"],
+                    ["bird", "bird", "spider", "spider"])
+    assert rep["overall"]["failures"] == 3
+    assert rep["overall"]["linking_failures"] == 2
+    assert rep["per_source"]["bird"]["linking_share_of_failures"] == 1.0
+
+
+def test_mcnemar_and_paired():
+    assert mcnemar_exact_p(0, 0) == 1.0
+    assert mcnemar_exact_p(0, 10) == pytest.approx(2 / 1024)
+    assert mcnemar_exact_p(5, 5) == 1.0
+    blk = paired_block([True, True, False, False], [True, False, True, True])
+    assert (blk["both_correct"], blk["a_only"], blk["b_only"], blk["neither"]) == (1, 1, 2, 0)
+    assert blk["delta_b_minus_a"] == 0.25
+    rep = paired_compare({0: True, 1: False}, {0: True, 1: True}, {0: "bird", 1: "spider"})
+    assert rep["per_group"]["spider"]["b_only"] == 1

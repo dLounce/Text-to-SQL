@@ -296,6 +296,55 @@ python scripts/train_grpo.py \
 
 The best and latest adapters go to `outputs/grpo/lora_best` and `outputs/grpo/lora_last`. To resume a later run, point `init_adapter` at the adapter you want to continue from and set `step_offset`, so the development history keeps its original step numbering.
 
+### 7. Measure how much schema linking costs
+
+This step tests whether a model fails because it picks the wrong tables and columns, or because it writes the wrong logic. It reruns the test set with each prompt's schema cut down to what the gold SQL uses (the "oracle schema") and compares that run with the normal one, question by question.
+
+```
+python scripts/make_oracle_split.py \
+  --test-file outputs/data/test.json \
+  --level columns \
+  --out outputs/data/test_oracle_columns.json
+
+python scripts/run_baseline.py \
+  --model outputs/sft/merged \
+  --test-file outputs/data/test_oracle_columns.json \
+  --out outputs/preds/sft_oracle_columns.json
+
+python scripts/evaluate.py \
+  --preds outputs/preds/sft_oracle_columns.json \
+  --data-root data/omnisql \
+  --out outputs/results/sft_oracle_columns.json
+
+python scripts/compare_runs.py \
+  --test-file outputs/data/test.json \
+  --a outputs/results/sft.json \
+  --b outputs/results/sft_oracle_columns.json
+```
+
+`--level columns` keeps only the columns the gold SQL uses, plus the keys among them. `--level tables` keeps every column of the gold tables. Running both separates finding the right tables from finding the right columns. The oracle prompt keeps the rest of the prompt byte for byte. A row whose prompt or gold SQL cannot be processed keeps its full schema and is marked `oracle_ok: false`, and the script prints how many there were.
+
+`compare_runs.py` reports both accuracies, how many questions only one run got right, an exact McNemar p-value and a 95% interval for the difference, overall and for BIRD and Spider. It works for any two runs on the same test file, such as SFT against GRPO or the full model against the GGUF.
+
+To sort the normal run's failures into categories:
+
+```
+python scripts/analyze_errors.py \
+  --test-file outputs/data/test.json \
+  --preds outputs/preds/sft.json \
+  --results outputs/results/sft.json \
+  --data-root data/omnisql \
+  --out outputs/results/sft_errors.json
+```
+
+Each failure is labelled wrong tables, wrong columns, right tables and columns but wrong logic, unknown table or column (a SQLite error), syntax error, other error or timeout. The labels compare the tables and columns each query uses, so they are a strong hint, not a proof: a prediction can use different columns and still mean the same thing.
+
+How to read the result:
+
+- A small oracle gap means schema linking is not the main problem, and work on logic, values or training data will pay more.
+- A large gap means the model often has the right logic but the wrong schema items, and schema retrieval, value hints and messier training schemas are the places to work.
+- The model was trained on full schemas, so a cut-down prompt is slightly unfamiliar to it. A short schema also removes distractions, which is itself part of linking. Treat the gap as an estimate of the headroom, not an exact cost.
+
 ### GGUF conversion
 
 1. Merge the SFT LoRA adapter into the Qwen2.5-Coder-7B base model.
@@ -325,17 +374,22 @@ This repo contains the training and evaluation pipeline. The EC2 setup, the prox
 │   ├── grpo.yaml             # GRPO, reward and early-stopping settings
 │   └── sft.yaml              # SFT and LoRA settings
 ├── scripts/
+│   ├── analyze_errors.py     # Sort failures into linking and other errors
 │   ├── build_grpo_pool.py    # Sample SFT rollouts, keep mixed-result prompts
+│   ├── compare_runs.py       # Paired comparison of two runs
 │   ├── evaluate.py           # Score saved predictions by SQL execution
+│   ├── make_oracle_split.py  # Test file with the schema cut to the gold SQL
 │   ├── prepare_data.py       # Load, filter and split BIRD and Spider
 │   ├── run_baseline.py       # Generate predictions with vLLM
 │   ├── train_grpo.py         # Launch GRPO from a YAML config
 │   └── train_sft.py          # Launch SFT from a YAML config
 ├── src/
+│   ├── analysis/             # Schema parsing, oracle prompts, error analysis
 │   ├── data/                 # Dataset loading, filtering and database splits
 │   ├── evaluation/           # Prediction generation and score aggregation
 │   ├── execution/            # Read-only execution, timeouts, result matching
 │   └── training/             # SFT and GRPO implementations
+├── tests/                    # Tests for the analysis code (pytest)
 ├── pyproject.toml
 └── requirements.txt
 ```
