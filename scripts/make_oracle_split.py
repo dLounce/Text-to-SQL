@@ -6,6 +6,7 @@ test file, then compare the two runs with scripts/compare_runs.py.
 """
 import argparse
 import json
+import os
 
 from src.analysis.oracle import LEVELS, make_oracle_rows
 
@@ -19,6 +20,7 @@ def main():
 
     rows = json.load(open(args.test_file))
     oracle_rows, stats = make_oracle_rows(rows, args.level)
+    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     with open(args.out, "w") as f:
         json.dump(oracle_rows, f)
     print(json.dumps(stats, indent=2))

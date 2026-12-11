@@ -14,7 +14,7 @@ NAME="${2:-sft}"
 DATA_ROOT="${DATA_ROOT:-data/omnisql}"
 TEST="${TEST:-outputs/data/test.json}"
 
-mkdir -p outputs/preds outputs/results
+mkdir -p outputs/data outputs/preds outputs/results
 
 for level in tables columns; do
   out="outputs/data/test_oracle_${level}.json"
