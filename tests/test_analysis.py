@@ -249,3 +249,34 @@ def test_drop_evidence():
     assert drop_evidence(p, "ev line").endswith("Question:\nWhat?\n\nInstructions:")
     out, _ = scramble_prompt(p, "ev line", {"t": {"a": "a"}}, keep_evidence=False)
     assert "ev line" not in out
+
+
+# --- descriptions ------------------------------------------------------------
+from src.analysis.descriptions import load_descriptions, add_descriptions
+
+
+def test_descriptions_loaded_and_added(tmp_path):
+    d = tmp_path / "db" / "database_description"
+    d.mkdir(parents=True)
+    (d / "Patient.csv").write_bytes(
+        "﻿original_column_name,column_name,column_description,data_format,value_description\n"
+        "ID,,ID,integer,\nSEX ,,Sex,text,\"F: female;\nM: male\"\n"
+        "Adm,,admitted (+) or not (-),text,admitted (+) or not (-)\n".encode("utf-8"))
+    desc = load_descriptions(str(tmp_path / "db"))
+    assert "id" not in desc["patient"]                       # only repeats its name
+    assert desc["patient"]["sex"] == ("", "F: female; M: male")
+    assert desc["patient"]["adm"] == ("admitted (+) or not (-)", "")   # duplicate dropped
+    text = "CREATE TABLE Patient (\n    ID integer, -- example: [1]\n    SEX text,\n    Adm text\n);"
+    out, n = add_descriptions(text, desc)
+    assert n == 2
+    assert "SEX text, -- values: F: female; M: male" in out
+    assert "ID integer, -- example: [1]\n" in out
+
+
+def test_descriptions_skip_text_already_in_comment():
+    text = "CREATE TABLE Lab (\n    DNA text, -- anti-DNA, example: ['41.9']\n    RNP text\n);"
+    desc = {"lab": {"dna": ("anti-DNA", "Normal range: N < 8"), "rnp": ("anti-RNP", "")}}
+    out, n = add_descriptions(text, desc)
+    assert n == 2
+    assert "DNA text, -- anti-DNA, example: ['41.9'] | values: Normal range: N < 8" in out
+    assert "RNP text -- meaning: anti-RNP" in out

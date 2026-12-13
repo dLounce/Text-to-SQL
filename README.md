@@ -386,6 +386,18 @@ python scripts/make_scrambled_dev.py \
 
 It writes renamed copies of the databases under `bird/dev_scrambled`, checks that every table keeps its rows and gets exactly the planned names, and writes three test files: `bird_dev_noevid.json` (original schema, no evidence), `bird_dev_scrambled.json` (renamed schema, evidence renamed to match) and `bird_dev_scrambled_noevid.json`. BIRD's evidence line often names the columns, which hands the model the mapping, so the no-evidence files are the cleaner test of schema understanding. The gold SQL is not rewritten: scrambled rows run it on the original database (`gold_source`) and compare results with the prediction run on the renamed copy, so score them with a data root that holds both.
 
+### 10. Add BIRD's column descriptions to the prompt
+
+Every BIRD database ships `database_description/*.csv` files that say what each column means and how its values are coded (for example `SEX`: `F: female; M: male`). This builds BIRD dev prompts with those descriptions added to the column comments:
+
+```bash
+python scripts/make_description_dev.py \
+  --dev-file outputs/data/bird_dev.json --bird-dev data/omnisql/bird/dev/dev.json \
+  --data-root data/omnisql --out-dir outputs/data
+```
+
+It writes `bird_dev_desc.json` (descriptions and evidence) and `bird_dev_noevid_desc.json` (descriptions, no evidence). Text that OmniSQL's schema comment already contains is not repeated. The databases are unchanged, so both files score with the normal BIRD dev data root. Comparing `bird_dev_noevid_desc` with `bird_dev_noevid` shows how much of the evidence the documentation can replace.
+
 ### GGUF conversion
 
 1. Merge the SFT LoRA adapter into the Qwen2.5-Coder-7B base model.
@@ -421,6 +433,7 @@ This repo contains the training and evaluation pipeline. The EC2 setup, the prox
 │   ├── evaluate.py           # Score saved predictions by SQL execution
 │   ├── make_oracle_split.py  # Test file with the schema cut to the gold SQL
 │   ├── make_scrambled_dev.py # BIRD dev with renamed columns
+│   ├── make_description_dev.py # BIRD dev with column descriptions
 │   ├── prepare_data.py       # Load, filter and split BIRD and Spider
 │   ├── prepare_bird_dev.py   # Official BIRD dev set in this repo's format
 │   ├── run_baseline.py       # Generate predictions with vLLM
