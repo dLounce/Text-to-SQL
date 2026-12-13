@@ -280,3 +280,29 @@ def test_descriptions_skip_text_already_in_comment():
     assert n == 2
     assert "DNA text, -- anti-DNA, example: ['41.9'] | values: Normal range: N < 8" in out
     assert "RNP text -- meaning: anti-RNP" in out
+
+
+# --- self-consistency voting -------------------------------------------------
+from src.evaluation.vote import choose, execute_candidates, summarize as vote_summary
+
+
+def test_choose_majority_ties_and_all_failed():
+    assert choose([0, 1, 1, 0, 1]) == 1        # group 1 has three votes
+    assert choose([0, 1, 1, 0]) == 0           # tie: earliest candidate wins
+    assert choose([-1, 2, -1]) == 1            # failed queries get no vote
+    assert choose([-1, -1]) == 0               # nothing ran: fall back to the first
+
+
+def test_execute_candidates_groups_by_result_set(tmp_path):
+    root = _make_db(tmp_path)
+    cands = ["```sql\nSELECT name FROM p\n```",
+             "```sql\nSELECT DISTINCT name FROM p ORDER BY name DESC\n```",   # same set
+             "```sql\nSELECT age FROM p\n```",
+             "```sql\nSELECT nope FROM p\n```"]
+    groups, correct = execute_candidates(root, "bird", "t", "SELECT name FROM p", cands)
+    assert groups == [0, 0, 1, -1]
+    assert correct == [True, False]
+    votes = {0: (groups, correct), 1: ([0, 1, 1, -1], [True, False])}
+    t = vote_summary(votes, [1, 4])
+    assert t[1] == {"maj": 1.0, "pass": 1.0, "first": 1.0}
+    assert t[4] == {"maj": 0.5, "pass": 1.0, "first": 1.0}

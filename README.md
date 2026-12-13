@@ -398,6 +398,22 @@ python scripts/make_description_dev.py \
 
 It writes `bird_dev_desc.json` (descriptions and evidence) and `bird_dev_noevid_desc.json` (descriptions, no evidence). Text that OmniSQL's schema comment already contains is not repeated. The databases are unchanged, so both files score with the normal BIRD dev data root. Comparing `bird_dev_noevid_desc` with `bird_dev_noevid` shows how much of the evidence the documentation can replace.
 
+### 11. Self-consistency voting
+
+Sample several queries per question, run them all, and answer with the query whose result most of the others agree on:
+
+```bash
+python scripts/run_baseline.py --model <model> --chat-template \
+  --test-file outputs/data/bird_dev.json --out outputs/preds/omni_n8.json \
+  --n 8 --temperature 0.8 --seed 0
+python scripts/vote.py --preds outputs/preds/omni_n8.json --data-root data/omnisql \
+  --out outputs/preds/omni_vote8.json --summary outputs/results/omni_vote8_k.json
+python scripts/evaluate.py --preds outputs/preds/omni_vote8.json --data-root data/omnisql \
+  --metric bird --timeout 30 --out outputs/results/omni_vote8.json
+```
+
+Results are grouped as sets of rows, like the official BIRD metric. Failed queries get no vote, and ties go to the earliest sample. `vote.py` prints, for k = 1, 2, 4 and 8 samples, the majority-vote accuracy, the share of questions where at least one sample is right (the most any way of choosing could reach) and the accuracy of the first sample alone. The voted file scores and compares like any other run.
+
 ### GGUF conversion
 
 1. Merge the SFT LoRA adapter into the Qwen2.5-Coder-7B base model.
@@ -438,7 +454,8 @@ This repo contains the training and evaluation pipeline. The EC2 setup, the prox
 │   ├── prepare_bird_dev.py   # Official BIRD dev set in this repo's format
 │   ├── run_baseline.py       # Generate predictions with vLLM
 │   ├── train_grpo.py         # Launch GRPO from a YAML config
-│   └── train_sft.py          # Launch SFT from a YAML config
+│   ├── train_sft.py          # Launch SFT from a YAML config
+│   └── vote.py               # Self-consistency: majority vote over samples
 ├── src/
 │   ├── analysis/             # Schema parsing, oracle prompts, error analysis
 │   ├── data/                 # Dataset loading, filtering and database splits
