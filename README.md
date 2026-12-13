@@ -374,6 +374,18 @@ python scripts/evaluate.py --preds outputs/preds/omnisql_dev.json \
 
 `run_oracle_experiment.sh` takes the same options as environment variables: `CHAT_TEMPLATE=1` and `METRIC=bird`.
 
+### 9. Measure schema understanding with a scrambled BIRD dev
+
+The same 1,534 questions, with the database columns renamed into abbreviated forms such as `cds_cd` or `fr_ml_cnt_k_12`. The question keeps its natural wording, so the model has to connect the two on its own:
+
+```bash
+python scripts/make_scrambled_dev.py \
+  --dev-file outputs/data/bird_dev.json --bird-dev data/omnisql/bird/dev/dev.json \
+  --data-root data/omnisql --out-root data/omnisql --out-dir outputs/data
+```
+
+It writes renamed copies of the databases under `bird/dev_scrambled`, checks that every table keeps its rows and gets exactly the planned names, and writes three test files: `bird_dev_noevid.json` (original schema, no evidence), `bird_dev_scrambled.json` (renamed schema, evidence renamed to match) and `bird_dev_scrambled_noevid.json`. BIRD's evidence line often names the columns, which hands the model the mapping, so the no-evidence files are the cleaner test of schema understanding. The gold SQL is not rewritten: scrambled rows run it on the original database (`gold_source`) and compare results with the prediction run on the renamed copy, so score them with a data root that holds both.
+
 ### GGUF conversion
 
 1. Merge the SFT LoRA adapter into the Qwen2.5-Coder-7B base model.
@@ -408,6 +420,7 @@ This repo contains the training and evaluation pipeline. The EC2 setup, the prox
 │   ├── compare_runs.py       # Paired comparison of two runs
 │   ├── evaluate.py           # Score saved predictions by SQL execution
 │   ├── make_oracle_split.py  # Test file with the schema cut to the gold SQL
+│   ├── make_scrambled_dev.py # BIRD dev with renamed columns
 │   ├── prepare_data.py       # Load, filter and split BIRD and Spider
 │   ├── prepare_bird_dev.py   # Official BIRD dev set in this repo's format
 │   ├── run_baseline.py       # Generate predictions with vLLM

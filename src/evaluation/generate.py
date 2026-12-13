@@ -26,6 +26,7 @@ def generate_predictions(model_path, rows, out_path, max_tokens=16000,
             "db_id": rows[i]["db_id"],
             "gold_sql": rows[i]["gold_sql"],
             "pred_raw": out.outputs[0].text,
+            **({"gold_source": rows[i]["gold_source"]} if "gold_source" in rows[i] else {}),
         }
         for i, out in enumerate(outputs)
     ]

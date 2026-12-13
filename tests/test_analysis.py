@@ -190,3 +190,62 @@ def test_bird_dev_source_path(tmp_path):
     assert _db_path(root, "bird_dev", "toxicology").endswith(
         "bird/dev/dev_databases/toxicology/toxicology.sqlite")
     assert _score(root, "bird_dev", "toxicology", "SELECT 1", "SELECT 1", metric="bird") == "correct"
+
+
+# --- scrambled schemas -------------------------------------------------------
+from src.analysis.scramble import (abbreviate, make_rename_map, rename_database,
+                                   rename_in_text, rename_schema_text, db_columns,
+                                   scramble_prompt, drop_evidence)
+
+
+def test_abbreviate_examples():
+    assert abbreviate("Free Meal Count (K-12)") == "fr_ml_cnt_k_12"
+    assert abbreviate("CDSCode") == "cds_cd"
+    assert abbreviate("LastEditorUserId") == "lst_edtr_usr_id"
+    assert abbreviate("id") == "id"
+    assert abbreviate("Order") == "ordr"
+
+
+def test_rename_map_unique_and_not_keywords():
+    m = make_rename_map({"t": ["Name", "name_", "Desc", "Description", "count"]})["t"]
+    news = [v.lower() for v in m.values()]
+    assert len(set(news)) == len(news)
+    assert "desc" not in news
+
+
+def test_rename_database_and_schema_text(tmp_path):
+    path = tmp_path / "d.sqlite"
+    con = _sqlite3.connect(path)
+    con.execute('CREATE TABLE school (school_id INT PRIMARY KEY, "School Name" TEXT)')
+    con.execute("CREATE TABLE student (stu_id INT, school_id INT, "
+                "FOREIGN KEY (school_id) REFERENCES school (school_id))")
+    con.execute("INSERT INTO school VALUES (1, 'A')")
+    con.commit(); con.close()
+    m = make_rename_map({"school": ["school_id", "School Name"], "student": ["stu_id", "school_id"]})
+    rename_database(str(path), m)
+    con = _sqlite3.connect(path)
+    assert db_columns(con)["school"] == ["schl_id", "schl_nm"]
+    assert con.execute("SELECT schl_nm FROM school").fetchall() == [("A",)]
+    con.close()
+    text = ("CREATE TABLE school (\n    school_id integer, -- example: [1]\n"
+            "    `School Name` text,\n    PRIMARY KEY (school_id)\n);\n\n"
+            "CREATE TABLE student (\n    stu_id integer,\n    school_id integer,\n"
+            "    CONSTRAINT fk_s FOREIGN KEY (school_id) REFERENCES school (school_id)\n);")
+    out = rename_schema_text(text, m)
+    assert "schl_id integer, -- example: [1]" in out and "schl_nm text" in out
+    assert "PRIMARY KEY (schl_id)" in out
+    assert "FOREIGN KEY (schl_id) REFERENCES school (schl_id)" in out
+
+
+def test_rename_in_evidence_leaves_plain_words():
+    m = {"t": {"School Name": "schl_nm", "name": "nm", "CDSCode": "cds_cd"}}
+    text, n = rename_in_text("the name of the school; `School Name` = 'X'; CDSCode; name = 'Y'", m)
+    assert text == "the name of the school; schl_nm = 'X'; cds_cd; nm = 'Y'"
+    assert n == 3
+
+
+def test_drop_evidence():
+    p = "Database Schema:\nCREATE TABLE t (\n    a int\n);\nThis schema describes the database's structure\n\nQuestion:\nev line\nWhat?\n\nInstructions:"
+    assert drop_evidence(p, "ev line").endswith("Question:\nWhat?\n\nInstructions:")
+    out, _ = scramble_prompt(p, "ev line", {"t": {"a": "a"}}, keep_evidence=False)
+    assert "ev line" not in out

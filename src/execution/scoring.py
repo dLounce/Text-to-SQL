@@ -24,18 +24,29 @@ METRICS = ("strict", "bird")
 
 
 def score_prediction(data_root, source, db_id, gold_sql, pred_text, timeout=15,
-                     metric="strict"):
+                     metric="strict", gold_source=None):
     """Execution-match a raw model output against gold. Returns a status string.
 
     metric="strict": rows compared as a multiset, in order when the gold
     query has ORDER BY. metric="bird": the official BIRD rule,
     set(pred) == set(gold), so duplicates and row order are ignored.
+
+    gold_source: run the gold query on another copy of the database, e.g. the
+    original when the prediction runs on a copy with renamed columns. Renaming
+    changes no data, so the results stay comparable.
     """
     if metric not in METRICS:
         raise ValueError(f"metric must be one of {METRICS}")
     con = connect_readonly(db_path(data_root, source, db_id))
     try:
-        gold = con.execute(gold_sql).fetchall()
+        if gold_source and gold_source != source:
+            gcon = connect_readonly(db_path(data_root, gold_source, db_id))
+            try:
+                gold = gcon.execute(gold_sql).fetchall()
+            finally:
+                gcon.close()
+        else:
+            gold = con.execute(gold_sql).fetchall()
         # Under the set rule, a prediction may repeat rows, so allow more of them.
         cap = len(gold) if metric == "strict" else max(100_000, 10 * len(gold))
         status, pred = run_query(con, extract_sql(pred_text), timeout, max_rows=cap)

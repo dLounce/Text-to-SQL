@@ -8,6 +8,8 @@ def db_path(data_root, source, db_id):
         "bird": f"{data_root}/bird/train/train_databases/{db_id}/{db_id}.sqlite",
         "spider": f"{data_root}/spider/database/{db_id}/{db_id}.sqlite",
         "bird_dev": f"{data_root}/bird/dev/dev_databases/{db_id}/{db_id}.sqlite",
+        # BIRD dev with renamed columns (src/analysis/scramble.py)
+        "bird_dev_scrambled": f"{data_root}/bird/dev_scrambled/dev_databases/{db_id}/{db_id}.sqlite",
     }
     return paths[source]
 
