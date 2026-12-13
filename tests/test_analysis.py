@@ -149,3 +149,44 @@ def test_mcnemar_and_paired():
     assert blk["delta_b_minus_a"] == 0.25
     rep = paired_compare({0: True, 1: False}, {0: True, 1: True}, {0: "bird", 1: "spider"})
     assert rep["per_group"]["spider"]["b_only"] == 1
+
+
+# --- scoring metrics -------------------------------------------------------
+import sqlite3 as _sqlite3
+
+from src.execution.runner import db_path as _db_path
+from src.execution.scoring import score_prediction as _score
+
+
+def _make_db(root, source="bird", db_id="t"):
+    path = _db_path(str(root), source, db_id)
+    import os
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    con = _sqlite3.connect(path)
+    con.execute("CREATE TABLE p (name TEXT, age INT)")
+    con.executemany("INSERT INTO p VALUES (?, ?)", [("a", 1), ("a", 1), ("b", 2)])
+    con.commit(); con.close()
+    return str(root)
+
+
+def test_strict_counts_duplicates_bird_ignores_them(tmp_path):
+    root = _make_db(tmp_path)
+    gold = "SELECT DISTINCT name FROM p"
+    pred = "```sql\nSELECT name FROM p\n```"
+    assert _score(root, "bird", "t", gold, pred) == "wrong"
+    assert _score(root, "bird", "t", gold, pred, metric="bird") == "correct"
+
+
+def test_bird_metric_ignores_order_but_not_values(tmp_path):
+    root = _make_db(tmp_path)
+    gold = "SELECT name FROM p ORDER BY age DESC"
+    assert _score(root, "bird", "t", gold, "SELECT name FROM p ORDER BY age", metric="bird") == "correct"
+    assert _score(root, "bird", "t", gold, "SELECT age FROM p", metric="bird") == "wrong"
+    assert _score(root, "bird", "t", gold, "SELECT nope FROM p", metric="bird") == "error"
+
+
+def test_bird_dev_source_path(tmp_path):
+    root = _make_db(tmp_path, source="bird_dev", db_id="toxicology")
+    assert _db_path(root, "bird_dev", "toxicology").endswith(
+        "bird/dev/dev_databases/toxicology/toxicology.sqlite")
+    assert _score(root, "bird_dev", "toxicology", "SELECT 1", "SELECT 1", metric="bird") == "correct"

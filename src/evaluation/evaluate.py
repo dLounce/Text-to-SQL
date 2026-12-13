@@ -7,14 +7,15 @@ from src.execution.scoring import score_prediction
 
 
 def _score(args):
-    idx, data_root, source, db_id, gold_sql, pred_raw, timeout = args
-    return idx, score_prediction(data_root, source, db_id, gold_sql, pred_raw, timeout)
+    idx, data_root, source, db_id, gold_sql, pred_raw, timeout, metric = args
+    return idx, score_prediction(data_root, source, db_id, gold_sql, pred_raw, timeout, metric)
 
 
-def evaluate_predictions(preds, data_root, out_path=None, timeout=15, workers=None):
+def evaluate_predictions(preds, data_root, out_path=None, timeout=15, workers=None,
+                         metric="strict"):
     """Execution accuracy overall and per source. Returns (results, report)."""
     tasks = [
-        (p["idx"], data_root, p["source"], p["db_id"], p["gold_sql"], p["pred_raw"], timeout)
+        (p["idx"], data_root, p["source"], p["db_id"], p["gold_sql"], p["pred_raw"], timeout, metric)
         for p in preds
     ]
     with Pool(workers or os.cpu_count()) as pool:
@@ -26,6 +27,7 @@ def evaluate_predictions(preds, data_root, out_path=None, timeout=15, workers=No
         per_source[p["source"]][results[p["idx"]]] += 1
 
     report = {
+        "metric": metric,
         "overall": {"accuracy": overall["correct"] / len(preds), "counts": dict(overall)},
         "per_source": {
             s: {"accuracy": c["correct"] / sum(c.values()), "counts": dict(c)}

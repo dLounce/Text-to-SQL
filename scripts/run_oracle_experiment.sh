@@ -13,6 +13,10 @@ MODEL="${1:-outputs/sft/merged}"
 NAME="${2:-sft}"
 DATA_ROOT="${DATA_ROOT:-data/omnisql}"
 TEST="${TEST:-outputs/data/test.json}"
+# CHAT_TEMPLATE=1 for instruct-style models such as OmniSQL;
+# METRIC=bird for the official BIRD rule (results compared as sets).
+GEN_FLAGS=""; [ "${CHAT_TEMPLATE:-0}" = "1" ] && GEN_FLAGS="--chat-template"
+METRIC="${METRIC:-strict}"
 
 mkdir -p outputs/data outputs/preds outputs/results
 
@@ -26,11 +30,11 @@ run() {  # run <suffix> <test file>
   local tag="${NAME}$1" test="$2"
   if [ ! -f "outputs/preds/${tag}.json" ]; then
     python scripts/run_baseline.py --model "$MODEL" \
-      --test-file "$test" --out "outputs/preds/${tag}.json"
+      --test-file "$test" --out "outputs/preds/${tag}.json" $GEN_FLAGS
   fi
   if [ ! -f "outputs/results/${tag}.json" ]; then
     python scripts/evaluate.py --preds "outputs/preds/${tag}.json" \
-      --data-root "$DATA_ROOT" --out "outputs/results/${tag}.json"
+      --data-root "$DATA_ROOT" --out "outputs/results/${tag}.json" --metric "$METRIC"
   fi
 }
 

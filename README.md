@@ -347,6 +347,33 @@ How to read the result:
 - A large gap means the model often has the right logic but the wrong schema items, and schema retrieval, value hints and messier training schemas are the places to work.
 - The model was trained on full schemas, so a cut-down prompt is slightly unfamiliar to it. A short schema also removes distractions, which is itself part of linking. Treat the gap as an estimate of the headroom, not an exact cost.
 
+### 8. Score on the official BIRD dev set
+
+Papers and the BIRD leaderboard report BIRD dev, 1,534 questions on 11 databases that the training data never touches. Build it from OmniSQL's `dev_bird.json` and BIRD's `dev.json`, and put the dev databases under `data/omnisql/bird/dev/dev_databases/<db_id>/<db_id>.sqlite`:
+
+```bash
+python scripts/prepare_bird_dev.py \
+  --omnisql-dev data/omnisql/dev_bird.json \
+  --bird-dev data/omnisql/bird/dev/dev.json \
+  --out outputs/data/bird_dev.json
+```
+
+Two options make the score comparable with published numbers:
+
+- `--chat-template` on `run_baseline.py` wraps each prompt in the model's chat template. OmniSQL and other instruct models need it. This repo's SFT model was trained on raw prompts, so leave it off for that model.
+- `--metric bird` on `evaluate.py` uses the official BIRD rule, which compares results as sets: duplicate rows and row order do not count. The default `strict` rule counts duplicates and checks order when the gold query has `ORDER BY`, so it scores lower. The official script also allows 30 seconds per query (`--timeout 30`).
+
+```bash
+python scripts/run_baseline.py --model <model> --chat-template \
+  --test-file outputs/data/bird_dev.json --out outputs/preds/omnisql_dev.json
+
+python scripts/evaluate.py --preds outputs/preds/omnisql_dev.json \
+  --data-root data/omnisql --metric bird --timeout 30 \
+  --out outputs/results/omnisql_dev.json
+```
+
+`run_oracle_experiment.sh` takes the same options as environment variables: `CHAT_TEMPLATE=1` and `METRIC=bird`.
+
 ### GGUF conversion
 
 1. Merge the SFT LoRA adapter into the Qwen2.5-Coder-7B base model.
@@ -382,6 +409,7 @@ This repo contains the training and evaluation pipeline. The EC2 setup, the prox
 │   ├── evaluate.py           # Score saved predictions by SQL execution
 │   ├── make_oracle_split.py  # Test file with the schema cut to the gold SQL
 │   ├── prepare_data.py       # Load, filter and split BIRD and Spider
+│   ├── prepare_bird_dev.py   # Official BIRD dev set in this repo's format
 │   ├── run_baseline.py       # Generate predictions with vLLM
 │   ├── train_grpo.py         # Launch GRPO from a YAML config
 │   └── train_sft.py          # Launch SFT from a YAML config

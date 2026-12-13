@@ -20,16 +20,31 @@ def results_match(pred_rows, gold_rows, ordered):
     return Counter(map(tuple, pred_rows)) == Counter(map(tuple, gold_rows))
 
 
-def score_prediction(data_root, source, db_id, gold_sql, pred_text, timeout=15):
-    """Execution-match a raw model output against gold. Returns a status string."""
+METRICS = ("strict", "bird")
+
+
+def score_prediction(data_root, source, db_id, gold_sql, pred_text, timeout=15,
+                     metric="strict"):
+    """Execution-match a raw model output against gold. Returns a status string.
+
+    metric="strict": rows compared as a multiset, in order when the gold
+    query has ORDER BY. metric="bird": the official BIRD rule,
+    set(pred) == set(gold), so duplicates and row order are ignored.
+    """
+    if metric not in METRICS:
+        raise ValueError(f"metric must be one of {METRICS}")
     con = connect_readonly(db_path(data_root, source, db_id))
     try:
         gold = con.execute(gold_sql).fetchall()
-        status, pred = run_query(con, extract_sql(pred_text), timeout, max_rows=len(gold))
+        # Under the set rule, a prediction may repeat rows, so allow more of them.
+        cap = len(gold) if metric == "strict" else max(100_000, 10 * len(gold))
+        status, pred = run_query(con, extract_sql(pred_text), timeout, max_rows=cap)
         if status == "toobig":
             return "wrong"
         if status != "ok":
             return status
+        if metric == "bird":
+            return "correct" if set(map(tuple, pred)) == set(map(tuple, gold)) else "wrong"
         ordered = bool(re.search(r"\border\s+by\b", gold_sql, re.I))
         return "correct" if results_match(pred, gold, ordered) else "wrong"
     finally:

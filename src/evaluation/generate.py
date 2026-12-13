@@ -4,11 +4,20 @@ from vllm import LLM, SamplingParams
 
 
 def generate_predictions(model_path, rows, out_path, max_tokens=16000,
-                         temperature=0.0, max_model_len=32768):
+                         temperature=0.0, max_model_len=32768, chat_template=False):
+    """chat_template=True wraps each prompt as one user turn with the
+    tokenizer's chat template, as OmniSQL and other instruct models expect.
+    Models trained on raw prompts (this repo's SFT) need False."""
     llm = LLM(model=model_path, dtype="bfloat16", max_model_len=max_model_len,
               gpu_memory_utilization=0.92)
     params = SamplingParams(temperature=temperature, max_tokens=max_tokens)
-    outputs = llm.generate([r["input_seq"] for r in rows], params)
+    prompts = [r["input_seq"] for r in rows]
+    if chat_template:
+        tok = llm.get_tokenizer()
+        prompts = [tok.apply_chat_template([{"role": "user", "content": p}],
+                                           add_generation_prompt=True, tokenize=False)
+                   for p in prompts]
+    outputs = llm.generate(prompts, params)
 
     preds = [
         {

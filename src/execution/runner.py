@@ -6,6 +6,7 @@ def db_path(data_root, source, db_id):
     paths = {
         "bird": f"{data_root}/bird/train/train_databases/{db_id}/{db_id}.sqlite",
         "spider": f"{data_root}/spider/database/{db_id}/{db_id}.sqlite",
+        "bird_dev": f"{data_root}/bird/dev/dev_databases/{db_id}/{db_id}.sqlite",
     }
     return paths[source]
 
