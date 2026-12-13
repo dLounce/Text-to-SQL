@@ -1,5 +1,6 @@
 import sqlite3
 import time
+from pathlib import Path
 
 
 def db_path(data_root, source, db_id):
@@ -12,7 +13,16 @@ def db_path(data_root, source, db_id):
 
 
 def connect_readonly(path):
-    con = sqlite3.connect(path)
+    """Open a database strictly read-only.
+
+    mode=ro never creates or changes the file (a missing path is an error, not
+    a new empty database). immutable=1 tells SQLite the file cannot change, so
+    it needs no lock or -shm/-wal side files. Without it, databases stored in
+    WAL mode (BIRD dev card_games) cannot be opened from a read-only folder
+    such as /kaggle/input.
+    """
+    uri = Path(path).resolve().as_uri() + "?mode=ro&immutable=1"
+    con = sqlite3.connect(uri, uri=True)
     con.execute("PRAGMA query_only=ON")
     return con
 
