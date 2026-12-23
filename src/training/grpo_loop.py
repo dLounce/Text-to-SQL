@@ -293,6 +293,11 @@ class GRPOLoop:
                "mean_reward": round(rsum / max(rcount, 1), 3), "loss": round(loss, 5),
                "retired": len(self.st.retired), "sec_generate": round(t_gen),
                "sec_reward": round(t_rew), "sec_total": round(time.time() - t0)}
+        if self.policy.device != "cpu":
+            torch = self.policy.torch
+            log["train_gpu_gb"] = round(torch.cuda.max_memory_allocated() / 2**30, 1)
+            log["gpu_free_gb"] = round(torch.cuda.mem_get_info()[0] / 2**30, 1)
+            torch.cuda.reset_peak_memory_stats()
         with open(os.path.join(self.out, "rounds.jsonl"), "a") as f:
             f.write(json.dumps(log) + "\n")
         return log
