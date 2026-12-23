@@ -414,6 +414,33 @@ python scripts/evaluate.py --preds outputs/preds/omni_vote8.json --data-root dat
 
 Results are grouped as sets of rows, like the official BIRD metric. Failed queries get no vote, and ties go to the earliest sample. `vote.py` prints, for k = 1, 2, 4 and 8 samples, the majority-vote accuracy, the share of questions where at least one sample is right (the most any way of choosing could reach) and the accuracy of the first sample alone. The voted file scores and compares like any other run.
 
+### 12. GRPO on OmniSQL-7B with DAPO's settings
+
+`scripts/train_grpo_omni.py` trains a LoRA adapter on OmniSQL-7B with its own GRPO loop (`src/training/grpo_loop.py`): vLLM writes the answers, PyTorch updates the adapter, and the new adapter goes back to vLLM every round.
+
+1. **Training questions.** `scripts/make_grpo_pool.py` combines BIRD train (without its 5 largest databases) and complex SynSQL-2.5M questions, keeps those whose gold query returns rows, and scores each gold query's complexity:
+
+   ```bash
+   python scripts/make_grpo_pool.py --omnisql-bird-train data/omnisql/train_bird.json \
+     --bird-train data/omnisql/bird/train/train.json \
+     --synsql-picks syn_picks.json --synsql-prompts syn_prompts.json \
+     --data-root data/omnisql --bird-dev outputs/data/bird_dev.json --out-dir outputs/data
+   ```
+
+2. **Attempts per question.** Each question starts with a guess of the model's success rate from its complexity (`src/training/budget.py`), updated with every group of answers. The guess sets 8, 16 or 32 attempts, so that the group is likely to hold both right and wrong answers. Questions the model always solves, or never does, are retired.
+
+3. **Reward** (`src/training/reward.py`): 1.0 when the result equals the gold result as a set of rows (the official BIRD rule), 0.1 when the query runs but returns something else, 0 for errors, timeouts and answers without SQL.
+
+4. **Update.** The advantage is the reward minus the group mean, divided by the group standard deviation. The loss is DAPO's: every answer token counts the same, the probability ratio is clipped to [0.8, 1.28], there is no KL penalty, and answers cut off at the length limit are left out.
+
+   ```bash
+   python scripts/train_grpo_omni.py --model <OmniSQL-7B> --data-root data/omnisql
+   ```
+
+   It checks 300 BIRD dev questions every 25 rounds, keeps the best adapter in `adapter_best/`, saves a resumable state every 10 rounds and stops before `time_budget_hours`. `--resume-from <earlier output folder>` continues a stopped run.
+
+5. **Score it** like any other run: `run_baseline.py --lora <output>/adapter_best --chat-template ...`, then `evaluate.py --metric bird`, optionally with `--n 8` and `vote.py`.
+
 ### GGUF conversion
 
 1. Merge the SFT LoRA adapter into the Qwen2.5-Coder-7B base model.
@@ -448,6 +475,7 @@ This repo contains the training and evaluation pipeline. The EC2 setup, the prox
 │   ├── budget_report.py      # Success by query complexity, GRPO attempt plan
 │   ├── compare_runs.py       # Paired comparison of two runs
 │   ├── evaluate.py           # Score saved predictions by SQL execution
+│   ├── make_grpo_pool.py     # GRPO questions: BIRD train plus complex SynSQL
 │   ├── make_oracle_split.py  # Test file with the schema cut to the gold SQL
 │   ├── make_scrambled_dev.py # BIRD dev with renamed columns
 │   ├── make_description_dev.py # BIRD dev with column descriptions
@@ -455,6 +483,7 @@ This repo contains the training and evaluation pipeline. The EC2 setup, the prox
 │   ├── prepare_bird_dev.py   # Official BIRD dev set in this repo's format
 │   ├── run_baseline.py       # Generate predictions with vLLM
 │   ├── train_grpo.py         # Launch GRPO from a YAML config
+│   ├── train_grpo_omni.py    # GRPO with DAPO settings on OmniSQL-7B
 │   ├── train_sft.py          # Launch SFT from a YAML config
 │   └── vote.py               # Self-consistency: majority vote over samples
 ├── src/

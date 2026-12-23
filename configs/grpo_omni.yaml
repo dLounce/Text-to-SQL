@@ -1,0 +1,39 @@
+# GRPO with DAPO's settings for OmniSQL-7B (scripts/train_grpo_omni.py).
+# Paths can be overridden on the command line.
+pool_file: outputs/data/grpo_pool.json      # training questions (scripts/make_grpo_pool.py)
+dev_file: outputs/data/grpo_dev300.json     # 300 BIRD dev questions for checkpoint choice
+data_root: data/omnisql
+output_dir: outputs/grpo_omni
+
+# LoRA adapter on the frozen base model
+lora_r: 32
+lora_alpha: 64
+lr: 1.0e-5
+warmup_steps: 10
+max_grad_norm: 1.0
+
+# DAPO: clip-higher, token-level loss (in the code), no KL penalty,
+# answers cut off at max_completion_length left out
+eps_low: 0.2
+eps_high: 0.28
+
+# sampling
+temperature: 1.0
+max_completion_length: 2048
+max_prompt_tokens: 8192
+attempt_choices: [8, 16, 32]      # per question, from src/training/budget.py
+questions_per_round: 16
+updates_per_round: 2              # optimizer steps per round of answers
+
+# memory: vLLM gets this share of the GPU, training uses the rest
+vllm_gpu_memory_utilization: 0.45
+vllm_max_model_len: 12288
+max_tokens_per_micro_batch: 12288
+
+reward_timeout: 15
+max_rounds: 2000
+eval_every: 25                    # rounds between dev checks
+patience: 4                       # dev checks without gain before stopping
+save_every: 10                    # rounds between resumable saves
+time_budget_hours: 11.0           # stop and save before Kaggle's 12-hour limit
+seed: 0

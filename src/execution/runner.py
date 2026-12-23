@@ -10,6 +10,8 @@ def db_path(data_root, source, db_id):
         "bird_dev": f"{data_root}/bird/dev/dev_databases/{db_id}/{db_id}.sqlite",
         # BIRD dev with renamed columns (src/analysis/scramble.py)
         "bird_dev_scrambled": f"{data_root}/bird/dev_scrambled/dev_databases/{db_id}/{db_id}.sqlite",
+        # SynSQL-2.5M (OmniSQL's synthetic data), used for GRPO training
+        "synsql": f"{data_root}/synsql/databases/{db_id}/{db_id}.sqlite",
     }
     return paths[source]
 
