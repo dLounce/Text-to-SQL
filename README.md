@@ -445,6 +445,7 @@ This repo contains the training and evaluation pipeline. The EC2 setup, the prox
 ├── scripts/
 │   ├── analyze_errors.py     # Sort failures into linking and other errors
 │   ├── build_grpo_pool.py    # Sample SFT rollouts, keep mixed-result prompts
+│   ├── budget_report.py      # Success by query complexity, GRPO attempt plan
 │   ├── compare_runs.py       # Paired comparison of two runs
 │   ├── evaluate.py           # Score saved predictions by SQL execution
 │   ├── make_oracle_split.py  # Test file with the schema cut to the gold SQL

@@ -306,3 +306,40 @@ def test_execute_candidates_groups_by_result_set(tmp_path):
     t = vote_summary(votes, [1, 4])
     assert t[1] == {"maj": 1.0, "pass": 1.0, "first": 1.0}
     assert t[4] == {"maj": 0.5, "pass": 1.0, "first": 1.0}
+
+
+# --- complexity and attempt budget -------------------------------------------
+from src.analysis.complexity import complexity_score, sql_features
+from src.training.budget import (attempts_for, estimate_success, fit_prior, p_mixed,
+                                 plan_buckets, prior_success)
+
+
+def test_complexity_counts_structure():
+    assert complexity_score("SELECT name FROM p") == 0
+    f = sql_features("SELECT a.x FROM a JOIN b ON a.id = b.id WHERE a.y > "
+                     "(SELECT AVG(y) FROM a) AND b.z = 1 ORDER BY a.x LIMIT 1")
+    assert f["tables"] == 1 and f["subqueries"] == 1 and f["aggregates"] == 1
+    assert f["order_limit"] == 1 and f["conditions"] == 1
+    assert complexity_score("SELEC nonsense FROM") is None
+
+
+def test_attempts_follow_success_chance():
+    assert p_mixed(0.5, 4) == 1 - 2 * 0.5 ** 4
+    assert attempts_for(0.5) == 4            # half right: mixed groups come easily
+    assert attempts_for(0.1) == 32           # rarely right: needs many tries to see one
+    assert attempts_for(0.95) == 0           # solved: skip
+    assert attempts_for(0.01) == 0           # hopeless: skip
+    assert attempts_for(0.8) == 8            # easy side is capped
+    simple, hard = prior_success(0), prior_success(10)
+    assert simple > hard
+    assert attempts_for(estimate_success(simple, 8, 8)) == 0   # 8/8 right: skip
+
+
+def test_fit_prior_and_buckets():
+    rates = fit_prior([0, 0, 1, 1, 3, 3], [1, 1, 1, 0, 0, 1], min_count=1)
+    assert rates[0] == 1.0 and rates[1] == 0.5 and rates[3] == 0.5
+    assert all(a >= b for a, b in zip(rates, rates[1:]))
+    plan = plan_buckets([{"score": 0, "right": 8, "tries": 8},
+                         {"score": 2, "right": 4, "tries": 8},
+                         {"score": 5, "right": 0, "tries": 8}])
+    assert plan == {4: [1], 32: [2]}
