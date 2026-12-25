@@ -4,7 +4,9 @@ Every row gets the OmniSQL prompt, the gold SQL, its source and database, and
 the gold query's complexity score (src/analysis/complexity.py), which sets
 the first guess of how many attempts the question needs. A question is kept
 only if its gold query runs within --timeout seconds and returns at least
-one row: a failing or empty gold gives a noisy reward.
+one row, and does not depend on the clock or on chance ('now',
+CURRENT_DATE, RANDOM()): a failing, empty or changing gold gives a noisy
+reward.
 
 BIRD train comes from OmniSQL's train_bird.json (prompts) joined by index to
 BIRD's train.json (db_id, SQL). Databases listed in --drop-dbs are left out
@@ -15,6 +17,7 @@ import argparse
 import json
 import os
 import random
+import re
 import sys
 from multiprocessing import Pool
 
@@ -23,8 +26,13 @@ from src.analysis.complexity import complexity_score  # noqa: E402
 from src.execution.runner import connect_readonly, db_path, run_query  # noqa: E402
 
 
+UNSTABLE = re.compile(r"'now'|\"now\"|current_date|current_time|current_timestamp|random\s*\(", re.I)
+
+
 def _check(args):
     i, data_root, row, timeout = args
+    if UNSTABLE.search(row["gold_sql"]):
+        return i, "unstable"
     try:
         con = connect_readonly(db_path(data_root, row["source"], row["db_id"]))
     except Exception:
