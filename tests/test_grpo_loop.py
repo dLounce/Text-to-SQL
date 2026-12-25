@@ -67,6 +67,16 @@ def test_advantages_and_loss():
     assert torch.allclose(lp.grad, torch.zeros(2))
 
 
+def test_policy_trains_with_checkpointing(tmp_path):
+    policy = Policy(_tiny_model(tmp_path / "m"), dict(CFG, gradient_checkpointing=True), device="cpu")
+    assert policy.model.training
+    layers = [m for m in policy.model.modules() if getattr(m, "gradient_checkpointing", False)]
+    assert layers, "no layer has gradient checkpointing on"
+    s = Sample(0, [1, 2, 3, 4], [5, 6, 7], 0.0, 1.0)
+    policy.old_logprobs([s], 64)
+    policy.update([s], 64)                # runs through the checkpointed path
+
+
 def test_reward_follows_bird_rules(tmp_path):
     root = _db(tmp_path)
     s = lambda text: score_completion(root, "bird", "t", "SELECT name FROM p", text)

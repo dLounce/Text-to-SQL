@@ -28,7 +28,7 @@ updates_per_round: 2              # optimizer steps per round of answers
 # memory: vLLM gets this share of the GPU, training uses the rest
 vllm_gpu_memory_utilization: 0.45
 vllm_max_model_len: 12288
-max_tokens_per_micro_batch: 12288
+max_tokens_per_micro_batch: 8192
 
 reward_timeout: 15
 max_rounds: 2000

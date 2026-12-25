@@ -115,6 +115,10 @@ class Policy:
             self.model.gradient_checkpointing_enable(
                 gradient_checkpointing_kwargs={"use_reentrant": False})
             self.model.enable_input_require_grads()
+        # Models load in eval mode, and transformers only checkpoints in train
+        # mode: without this every layer's activations are kept. LoRA dropout
+        # and Qwen2's attention dropout are 0, so train mode changes nothing else.
+        self.model.train()
         self.params = [p for p in self.model.parameters() if p.requires_grad]
         self.opt = torch.optim.AdamW(self.params, lr=cfg["lr"], betas=(0.9, 0.99),
                                      weight_decay=0.0)
