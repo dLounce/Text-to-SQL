@@ -450,6 +450,19 @@ Results are grouped as sets of rows, like the official BIRD metric. Failed queri
 
 5. **Score it** like any other run: `run_baseline.py --lora <output>/adapter_best --chat-template ...`, then `evaluate.py --metric bird`, optionally with `--n 8` and `vote.py`.
 
+### 13. Answer picking: the model judges its own samples
+
+With 8 samples, a right one exists on about 77% of BIRD dev questions, but the majority is right on only about 67%. `scripts/select_answers.py` lets the same model choose instead: for each question whose samples return different results, it shows the model the most common different queries, each with a preview of what it returns, and asks for the correct query, one of them or a corrected one (`src/evaluation/select.py`).
+
+```bash
+python scripts/select_answers.py --preds outputs/preds/grpo_n8.json \
+  --test-file outputs/data/bird_dev.json --data-root data/omnisql \
+  --model <OmniSQL-7B> --lora <adapter> --groups-file dev_groups.json \
+  --choose-on dev300_used_for_choice --out outputs/preds/grpo_select.json
+```
+
+It scores several rules: plain majority; always the model's pick; the pick only when the largest group has at most t of the 8 samples; and the same with the model's own corrected query allowed. The rule that does best on the `--choose-on` group is written to `--out`, so the other groups give a fair estimate. Score the output with `evaluate.py` and compare it with the vote using `compare_runs.py`.
+
 ### GGUF conversion
 
 1. Merge the SFT LoRA adapter into the Qwen2.5-Coder-7B base model.
@@ -490,6 +503,7 @@ This repo contains the training and evaluation pipeline. The EC2 setup, the prox
 │   ├── make_description_dev.py # BIRD dev with column descriptions
 │   ├── prepare_data.py       # Load, filter and split BIRD and Spider
 │   ├── prepare_bird_dev.py   # Official BIRD dev set in this repo's format
+│   ├── select_answers.py     # The model picks among its own sampled queries
 │   ├── run_baseline.py       # Generate predictions with vLLM
 │   ├── train_grpo.py         # Launch GRPO from a YAML config
 │   ├── train_grpo_omni.py    # GRPO with DAPO settings on OmniSQL-7B
