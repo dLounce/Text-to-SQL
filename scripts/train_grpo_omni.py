@@ -49,7 +49,7 @@ def main():
     from transformers import AutoTokenizer
     from src.training.generators import VllmGenerator, chat
     from src.training.grpo_loop import GRPOLoop, Policy
-    from src.training.reward import RewardPool
+    from src.training.reward import RewardPool, warm_cache
 
     tok = AutoTokenizer.from_pretrained(args.model)
     rows = json.load(open(cfg["pool_file"]))
@@ -57,6 +57,10 @@ def main():
     rows = [r for r in rows if len(tok(chat(tok, r["input_seq"])).input_ids) <= cfg["max_prompt_tokens"]]
     dev = json.load(open(cfg["dev_file"])) if cfg.get("dev_file") else []
     print(f"{len(rows)} training questions ({n - len(rows)} prompts too long), {len(dev)} dev", flush=True)
+
+    root = cfg["data_root"]
+    n_files, n_bytes, sec = warm_cache([f"{root}/bird/train", f"{root}/bird/dev"])
+    print(f"read {n_files} databases ({n_bytes / 1e9:.1f} GB) into memory in {sec:.0f} s", flush=True)
 
     generator = VllmGenerator(args.model, cfg)          # first, so vLLM gets its share
     policy = Policy(args.model, cfg)

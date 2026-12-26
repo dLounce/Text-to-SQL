@@ -123,3 +123,34 @@ def test_training_moves_toward_the_right_answer(tmp_path):
     loop2.run()
     assert loop2.st.round == 7
     rewards.close()
+
+
+def test_reward_pool_cuts_off_stuck_queries(tmp_path):
+    root = _db(tmp_path)
+    slow = ("```sql\nWITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) "
+            "SELECT count(*) FROM c\n```")
+    row = {"source": "bird", "db_id": "t", "gold_sql": "SELECT name FROM p"}
+    bad = {"source": "bird", "db_id": "t", "gold_sql": "SELECT nope FROM p"}
+    pool = RewardPool(root, timeout=1, workers=2)
+    scores = pool.score([(row, RIGHT[0]), (row, WRONG[0]), (row, slow), (row, "no sql"),
+                         (bad, RIGHT[0])])
+    assert scores == [1.0, 0.1, 0.0, 0.0, None]
+    assert len(pool.gold) == 2                # one gold run per question
+    assert pool.score([(row, RIGHT[0])]) == [1.0]
+    pool.close()
+
+
+def test_result_digest_is_a_set_comparison():
+    from src.training.reward import result_digest
+    assert result_digest([(1, "a"), (2, "b"), (1, "a")]) == result_digest([(2, "b"), (1, "a")])
+    assert result_digest([(1,)]) != result_digest([("1",)])
+
+
+def test_reward_pool_deadline_replaces_stuck_workers(tmp_path):
+    import time as _t
+    pool = RewardPool(str(tmp_path), timeout=1, workers=2)
+    t = _t.time()
+    assert pool._run(_t.sleep, [30, 0], 1.0, "late") == ["late", None]
+    assert _t.time() - t < 10 and pool.killed == 1
+    assert pool._run(abs, [-3], 5, None) == [3]          # new workers run
+    pool.close()

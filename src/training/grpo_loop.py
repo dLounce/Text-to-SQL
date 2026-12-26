@@ -295,7 +295,8 @@ class GRPOLoop:
                "questions": len(picked), "answers": len(items), "mixed_groups": n_mixed,
                "trained_answers": len(samples), "truncated": n_trunc,
                "mean_reward": round(rsum / max(rcount, 1), 3), "loss": round(loss, 5),
-               "retired": len(self.st.retired), "sec_generate": round(t_gen),
+               "retired": len(self.st.retired),
+               "reward_cutoffs": getattr(self.rewards, "killed", 0), "sec_generate": round(t_gen),
                "sec_reward": round(t_rew), "sec_total": round(time.time() - t0)}
         if self.policy.device != "cpu":
             torch = self.policy.torch
