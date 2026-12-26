@@ -463,6 +463,8 @@ python scripts/select_answers.py --preds outputs/preds/grpo_n8.json \
 
 It scores several rules: plain majority; always the model's pick; the pick only when the largest group has at most t of the 8 samples; and the same with the model's own corrected query allowed. The rule that does best on the `--choose-on` group is written to `--out`, so the other groups give a fair estimate. Score the output with `evaluate.py` and compare it with the vote using `compare_runs.py`.
 
+   First result (OmniSQL-7B + GRPO adapter, 8 samples, BIRD dev): the untrained model is a worse judge than the vote. Of 605 questions with disagreeing samples, its query matched the majority on 359 and switched on 217, and the switches were mostly wrong: always taking its pick scores 61.7% against 67.3% for the majority, and even restricting it to questions where the largest group has at most 3 of 8 samples scores 66.6%. Closing the gap to the 76.6% ceiling needs a trained picker.
+
 ### GGUF conversion
 
 1. Merge the SFT LoRA adapter into the Qwen2.5-Coder-7B base model.
