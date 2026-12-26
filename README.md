@@ -439,6 +439,15 @@ Results are grouped as sets of rows, like the official BIRD metric. Failed queri
 
    It checks 300 BIRD dev questions every 25 rounds, keeps the best adapter in `adapter_best/`, saves a resumable state every 10 rounds and stops before `time_budget_hours`. `--resume-from <earlier output folder>` continues a stopped run.
 
+   First run (Kaggle, RTX PRO 6000): 250 rounds in 5.2 hours, stopped early after the 300-question dev check peaked at round 150 (0.610 → 0.627). On all 1,534 BIRD dev questions, official metric:
+
+   | | OmniSQL-7B | + GRPO adapter |
+   |---|---|---|
+   | Greedy | 64.34 | 65.45 (+1.1, McNemar p = 0.027; +1.0 on the 1,234 questions not used for checkpoint choice, p = 0.073) |
+   | Vote over 8 samples | 66.69 (earlier session) | 67.34 (+1.9 over GRPO greedy, p = 0.009) |
+
+   With 8 samples, at least one is right on 76.7% of questions (75.7% before GRPO), so choosing among samples, not generating them, is where most points are lost.
+
 5. **Score it** like any other run: `run_baseline.py --lora <output>/adapter_best --chat-template ...`, then `evaluate.py --metric bird`, optionally with `--n 8` and `vote.py`.
 
 ### GGUF conversion
